@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.videocommunity.interactservice.mapper.PostStatMapper">
+
+    <update id="incrementLikeCount">
+        UPDATE t_post SET like_count = like_count + 1 WHERE id = #{postId}
+    </update>
+
+    <update id="decrementLikeCount">
+        UPDATE t_post SET like_count = GREATEST(like_count - 1, 0) WHERE id = #{postId}
+    </update>
+
+    <update id="incrementCoinCount">
+        UPDATE t_post SET coin_count = coin_count + #{amount} WHERE id = #{postId}
+    </update>
+
+    <update id="incrementCommentCount">
+        UPDATE t_post SET comment_count = comment_count + 1 WHERE id = #{postId}
+    </update>
+
+    <update id="incrementFavoriteCount">
+        UPDATE t_post SET favorite_count = favorite_count + 1 WHERE id = #{postId}
+    </update>
+
+    <update id="decrementFavoriteCount">
+        UPDATE t_post SET favorite_count = GREATEST(favorite_count - 1, 0) WHERE id = #{postId}
+    </update>
+
+    <select id="selectOwnerInfo" resultType="java.util.LinkedHashMap">
+        SELECT user_id, title FROM t_post WHERE id = #{postId} LIMIT 1
+    </select>
+
+    <select id="selectUserName" resultType="string">
+        SELECT COALESCE(nickname, username) FROM t_user WHERE id = #{userId}
+    </select>
+
+</mapper>

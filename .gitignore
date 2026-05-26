@@ -1,0 +1,31 @@
+# Build artifacts
+**/target/
+dist/
+
+# Dependencies
+node_modules/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Uploaded files (user content)
+uploads/
+
+# Runtime files
+path-log.json
+*.log
+*.dump
+*.rdb
+
+# Claude Code internal
+.claude/
+
+# Environment
+.env
+.env.local

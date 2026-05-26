@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.videocommunity.contentservice.mapper.PostMapper">
+
+    <sql id="baseColumns">
+        id, user_id, title, description, category_id, content, images, tags, view_count, like_count, coin_count, favorite_count, comment_count, status, create_time, update_time, deleted
+    </sql>
+
+    <insert id="insert" parameterType="com.videocommunity.contentservice.entity.Post">
+        INSERT INTO t_post (id, user_id, title, description, category_id, content, images, tags, view_count, like_count, coin_count, favorite_count, comment_count, status, create_time, update_time, deleted)
+        VALUES (#{id}, #{userId}, #{title}, #{description}, #{categoryId}, #{content}, #{images}, #{tags}, #{viewCount}, #{likeCount}, #{coinCount}, #{favoriteCount}, #{commentCount}, #{status}, #{createTime}, #{updateTime}, #{deleted})
+    </insert>
+
+    <select id="selectById" resultType="com.videocommunity.contentservice.entity.Post">
+        SELECT <include refid="baseColumns"/>
+        FROM t_post
+        WHERE id = #{id} AND deleted = 0
+    </select>
+
+    <select id="selectList" resultType="com.videocommunity.contentservice.entity.Post">
+        SELECT <include refid="baseColumns"/>
+        FROM t_post
+        WHERE status = #{status} AND deleted = 0
+        <if test="keyword != null and keyword != ''">
+            AND title LIKE CONCAT('%', #{keyword}, '%')
+        </if>
+        ORDER BY create_time DESC
+    </select>
+
+    <select id="selectPage" resultType="com.videocommunity.contentservice.entity.Post">
+        SELECT <include refid="baseColumns"/>
+        FROM t_post
+        WHERE status = #{status} AND deleted = 0
+        <if test="keyword != null and keyword != ''">
+            AND title LIKE CONCAT('%', #{keyword}, '%')
+        </if>
+        <choose>
+            <when test="sortBy == 'view_count'">ORDER BY view_count DESC</when>
+            <when test="sortBy == 'like_count'">ORDER BY like_count DESC</when>
+            <when test="sortBy == 'coin_count'">ORDER BY coin_count DESC</when>
+            <when test="sortBy == 'favorite_count'">ORDER BY favorite_count DESC</when>
+            <when test="sortBy == 'comment_count'">ORDER BY comment_count DESC</when>
+            <otherwise>ORDER BY create_time DESC</otherwise>
+        </choose>
+        LIMIT #{offset}, #{limit}
+    </select>
+
+    <select id="countByStatus" resultType="long">
+        SELECT COUNT(*) FROM t_post
+        WHERE status = #{status} AND deleted = 0
+        <if test="keyword != null and keyword != ''">
+            AND title LIKE CONCAT('%', #{keyword}, '%')
+        </if>
+    </select>
+
+    <select id="selectHotPosts" resultType="com.videocommunity.contentservice.entity.Post">
+        SELECT <include refid="baseColumns"/>
+        FROM t_post
+        WHERE status = 1 AND deleted = 0
+        ORDER BY view_count DESC
+        LIMIT 100
+    </select>
+
+    <update id="updateById" parameterType="com.videocommunity.contentservice.entity.Post">
+        UPDATE t_post SET update_time = NOW()
+        <if test="viewCount != null">, view_count = #{viewCount}</if>
+        <if test="likeCount != null">, like_count = #{likeCount}</if>
+        <if test="coinCount != null">, coin_count = #{coinCount}</if>
+        <if test="favoriteCount != null">, favorite_count = #{favoriteCount}</if>
+        <if test="commentCount != null">, comment_count = #{commentCount}</if>
+        <if test="status != null">, status = #{status}</if>
+        WHERE id = #{id} AND deleted = 0
+    </update>
+
+    <select id="selectByIds" resultType="com.videocommunity.contentservice.entity.Post">
+        SELECT <include refid="baseColumns"/>
+        FROM t_post
+        WHERE id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+        AND status = 1 AND deleted = 0
+    </select>
+
+    <select id="selectByUserId" resultType="com.videocommunity.contentservice.entity.Post">
+        SELECT <include refid="baseColumns"/>
+        FROM t_post
+        WHERE user_id = #{userId} AND deleted = 0
+        ORDER BY create_time DESC
+    </select>
+
+</mapper>

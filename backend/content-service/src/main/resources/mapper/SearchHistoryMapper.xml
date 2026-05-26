@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.videocommunity.contentservice.mapper.SearchHistoryMapper">
+
+    <insert id="insert" parameterType="com.videocommunity.contentservice.entity.SearchHistory">
+        INSERT INTO t_search_history (id, user_id, keyword, create_time)
+        VALUES (#{id}, #{userId}, #{keyword}, #{createTime})
+    </insert>
+
+    <select id="selectByUserId" resultType="com.videocommunity.contentservice.entity.SearchHistory">
+        SELECT id, user_id, keyword, create_time
+        FROM t_search_history
+        WHERE user_id = #{userId}
+        ORDER BY create_time DESC
+        LIMIT #{offset}, #{limit}
+    </select>
+
+    <delete id="deleteByUserId">
+        DELETE FROM t_search_history WHERE user_id = #{userId}
+    </delete>
+
+</mapper>

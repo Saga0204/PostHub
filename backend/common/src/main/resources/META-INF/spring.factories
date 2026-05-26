@@ -1,0 +1,8 @@
+org.springframework.boot.autoconfigure.EnableAutoConfiguration=\
+com.videocommunity.common.config.ThreadPoolConfig,\
+com.videocommunity.common.config.SnowflakeConfig,\
+com.videocommunity.common.config.RabbitMqConfig,\
+com.videocommunity.common.config.SecurityConfig,\
+com.videocommunity.common.config.JacksonConfig,\
+com.videocommunity.common.exception.GlobalExceptionHandler,\
+com.videocommunity.common.utils.RedisIdempotentUtil

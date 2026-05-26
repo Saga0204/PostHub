@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.videocommunity.interactservice.mapper.FavoriteMapper">
+
+    <insert id="insert" parameterType="com.videocommunity.interactservice.entity.Favorite">
+        INSERT INTO t_favorite (id, user_id, video_id, status, create_time)
+        VALUES (#{id}, #{userId}, #{videoId}, #{status}, #{createTime})
+        ON DUPLICATE KEY UPDATE status = VALUES(status), id = VALUES(id)
+    </insert>
+
+    <select id="selectByUserId" resultType="com.videocommunity.interactservice.entity.Favorite">
+        SELECT id, user_id, video_id, status, create_time
+        FROM t_favorite
+        WHERE user_id = #{userId} AND status = 1
+        ORDER BY create_time DESC
+    </select>
+
+    <select id="selectLatest" resultType="com.videocommunity.interactservice.entity.Favorite">
+        SELECT id, user_id, video_id, status, create_time
+        FROM t_favorite
+        WHERE user_id = #{userId} AND video_id = #{videoId}
+        ORDER BY create_time DESC LIMIT 1
+    </select>
+
+    <select id="selectByVideoId" resultType="com.videocommunity.interactservice.entity.Favorite">
+        SELECT id, user_id, video_id, status, create_time
+        FROM t_favorite
+        WHERE video_id = #{videoId} AND status = 1
+    </select>
+
+</mapper>

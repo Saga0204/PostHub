@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.videocommunity.userservice.mapper.UserMapper">
+
+    <sql id="baseColumns">
+        id, username, password, nickname, avatar, email, phone, gender, signature, status, create_time, update_time, deleted
+    </sql>
+
+    <insert id="insert" parameterType="com.videocommunity.userservice.entity.User">
+        INSERT INTO t_user (id, username, password, nickname, avatar, email, phone, gender, signature, status, create_time, update_time, deleted)
+        VALUES (#{id}, #{username}, #{password}, #{nickname}, #{avatar}, #{email}, #{phone}, #{gender}, #{signature}, #{status}, #{createTime}, #{updateTime}, #{deleted})
+    </insert>
+
+    <select id="selectById" resultType="com.videocommunity.userservice.entity.User">
+        SELECT <include refid="baseColumns"/>
+        FROM t_user
+        WHERE id = #{id} AND deleted = 0
+    </select>
+
+    <select id="selectByUsername" resultType="com.videocommunity.userservice.entity.User">
+        SELECT <include refid="baseColumns"/>
+        FROM t_user
+        WHERE username = #{username} AND deleted = 0
+    </select>
+
+    <update id="updateById" parameterType="com.videocommunity.userservice.entity.User">
+        UPDATE t_user SET update_time = #{updateTime}
+        <if test="nickname != null">, nickname = #{nickname}</if>
+        <if test="avatar != null">, avatar = #{avatar}</if>
+        <if test="email != null">, email = #{email}</if>
+        <if test="phone != null">, phone = #{phone}</if>
+        <if test="gender != null">, gender = #{gender}</if>
+        <if test="signature != null">, signature = #{signature}</if>
+        <if test="status != null">, status = #{status}</if>
+        WHERE id = #{id} AND deleted = 0
+    </update>
+
+    <update id="deleteById">
+        UPDATE t_user SET deleted = 1, update_time = NOW() WHERE id = #{id} AND deleted = 0
+    </update>
+
+    <select id="selectByIds" resultType="com.videocommunity.userservice.entity.User">
+        SELECT <include refid="baseColumns"/>
+        FROM t_user
+        WHERE id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+        AND deleted = 0
+    </select>
+
+</mapper>
