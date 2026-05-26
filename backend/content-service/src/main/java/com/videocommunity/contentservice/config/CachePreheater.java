@@ -32,12 +32,13 @@ public class CachePreheater implements CommandLineRunner {
         try {
             log.info("开始缓存预热...");
 
-            // 预热热门帖子排行榜
+            // 预热热门帖子排行榜（用临时key + RENAME避免启动时的空窗期）
             List<Post> hotPosts = postMapper.selectHotPosts();
             if (hotPosts != null && !hotPosts.isEmpty()) {
-                stringRedisTemplate.delete(KEY_POST_HOT);
+                String tempKey = KEY_POST_HOT + ":temp";
+                stringRedisTemplate.delete(tempKey);
                 for (Post p : hotPosts) {
-                    stringRedisTemplate.opsForZSet().add(KEY_POST_HOT,
+                    stringRedisTemplate.opsForZSet().add(tempKey,
                             String.valueOf(p.getId()), p.getViewCount());
                     // 从 MySQL 恢复 Redis 计数器（防止 Redis 重启后归零）
                     restoreCounter("video:likeCount:" + p.getId(), p.getLikeCount());
@@ -46,6 +47,7 @@ public class CachePreheater implements CommandLineRunner {
                     restoreCounter("video:commentCount:" + p.getId(), p.getCommentCount());
                     restoreCounter("video:playCount:" + p.getId(), p.getViewCount());
                 }
+                stringRedisTemplate.rename(tempKey, KEY_POST_HOT);
                 log.info("热门帖子排行榜预热完成, 共{}条", hotPosts.size());
             }
 

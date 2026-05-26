@@ -10,8 +10,8 @@ import com.videocommunity.contentservice.dto.PostVO;
 import com.videocommunity.contentservice.entity.Post;
 import com.videocommunity.contentservice.mapper.PostCategoryMapper;
 import com.videocommunity.contentservice.mapper.PostMapper;
-import com.videocommunity.contentservice.mapper.UserInfoMapper;
 import com.videocommunity.contentservice.service.PostService;
+import com.videocommunity.contentservice.service.UserClient;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.redisson.api.RLock;
@@ -39,7 +39,7 @@ import java.util.stream.Collectors;
 public class PostServiceImpl implements PostService {
 
     private final PostMapper postMapper;
-    private final UserInfoMapper userInfoMapper;
+    private final UserClient userClient;
     private final PostCategoryMapper postCategoryMapper;
     private final StringRedisTemplate stringRedisTemplate;
     private final RabbitTemplate rabbitTemplate;
@@ -144,7 +144,7 @@ public class PostServiceImpl implements PostService {
             String lockKey = "cache:lock:post:" + postId;
             RLock lock = redissonClient.getLock(lockKey);
             try {
-                lock.lock();
+                lock.lock(5, TimeUnit.SECONDS);
                 // Double-check cache after acquiring lock
                 cached = stringRedisTemplate.opsForValue().get(cacheKey);
                 if ("NULL".equals(cached)) {
@@ -167,7 +167,9 @@ public class PostServiceImpl implements PostService {
                             TimeUnit.MINUTES);
                 }
             } finally {
-                lock.unlock();
+                if (lock.isHeldByCurrentThread()) {
+                    lock.unlock();
+                }
             }
         }
         mergeRedisCounts(post);
@@ -224,18 +226,21 @@ public class PostServiceImpl implements PostService {
     }
 
     /**
-     * Rebuild hot ranking ZSet every 10 minutes
+     * Rebuild hot ranking ZSet every 10 minutes.
+     * Uses a temporary key + RENAME to avoid a gap where the ZSet is empty.
      */
     @Scheduled(cron = "0 */10 * * * *")
     public void rebuildHotRanking() {
         try {
             log.info("开始重建热门帖子排行榜...");
             List<Post> hotPosts = postMapper.selectHotPosts();
-            stringRedisTemplate.delete(KEY_POST_HOT);
+            String tempKey = KEY_POST_HOT + ":temp";
+            stringRedisTemplate.delete(tempKey);
             for (Post p : hotPosts) {
-                stringRedisTemplate.opsForZSet().add(KEY_POST_HOT,
+                stringRedisTemplate.opsForZSet().add(tempKey,
                         String.valueOf(p.getId()), p.getViewCount());
             }
+            stringRedisTemplate.rename(tempKey, KEY_POST_HOT);
             log.info("热门帖子排行榜重建完成, 共{}条", hotPosts.size());
         } catch (Exception e) {
             log.error("重建热门排行榜失败", e);
@@ -304,7 +309,7 @@ public class PostServiceImpl implements PostService {
         vo.setCreateTime(post.getCreateTime());
         vo.setUpdateTime(post.getUpdateTime());
 
-        Map<String, Object> user = userInfoMapper.selectById(post.getUserId());
+        Map<String, Object> user = userClient.getUserById(post.getUserId());
         if (user != null) {
             vo.setAuthorName((String) user.get("username"));
             vo.setAuthorNickname((String) user.get("nickname"));
@@ -316,13 +321,8 @@ public class PostServiceImpl implements PostService {
     private List<PostVO> toVOList(List<Post> posts) {
         if (posts.isEmpty()) return Collections.emptyList();
         Set<Long> userIds = posts.stream().map(Post::getUserId).collect(Collectors.toSet());
-        Map<Long, Map<String, Object>> userMap = new HashMap<>();
-        if (!userIds.isEmpty()) {
-            List<Map<String, Object>> users = userInfoMapper.selectByIds(new ArrayList<>(userIds));
-            for (Map<String, Object> u : users) {
-                userMap.put((Long) u.get("id"), u);
-            }
-        }
+        Map<Long, Map<String, Object>> userMap = userIds.isEmpty()
+                ? Collections.emptyMap() : userClient.getUsersByIds(userIds);
         return posts.stream().map(p -> {
             PostVO vo = baseVO(p);
             Map<String, Object> user = userMap.get(p.getUserId());

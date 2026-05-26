@@ -40,7 +40,7 @@ Post/Image community platform (仿小红书) — Spring Cloud microservices + Vu
 | eureka-service | 7777 | Netflix Eureka Server — service registry & discovery |
 | gateway | 8080 | Spring Cloud Gateway + Sa-Token auth filter (SaReactorFilter), CORS |
 | user-service | 8081 | Register/login (BCrypt + Sa-Token), follow/unfollow, profile, mutual follows |
-| content-service | 8082 | Post CRUD, upload, categories, search, recommend, bookmark, read-history, Caffeine+Redis cache |
+| content-service | 8082 | Post CRUD, upload, categories, search, recommend, bookmark, read-history, Redis cache |
 | interact-service | 8083 | Like/coin/favorite/comment (Redis Lua), notification system |
 | common | — | Result<T>, SnowflakeIdGenerator, GlobalExceptionHandler, MqConstants, RedisConstants |
 

@@ -11,11 +11,12 @@ import com.videocommunity.contentservice.entity.PostCategory;
 import com.videocommunity.contentservice.entity.SearchHistory;
 import com.videocommunity.contentservice.mapper.PostCategoryMapper;
 import com.videocommunity.contentservice.mapper.PostMapper;
-import com.videocommunity.contentservice.mapper.UserInfoMapper;
 import com.videocommunity.contentservice.service.BookmarkService;
 import com.videocommunity.contentservice.service.PostService;
 import com.videocommunity.contentservice.service.ReadHistoryService;
+import com.videocommunity.contentservice.service.RecommendService;
 import com.videocommunity.contentservice.service.SearchHistoryService;
+import com.videocommunity.contentservice.service.UserClient;
 import com.alibaba.fastjson.JSON;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -35,10 +36,11 @@ public class PostExtController {
     private final BookmarkService bookmarkService;
     private final ReadHistoryService readHistoryService;
     private final PostService postService;
+    private final RecommendService recommendService;
     private final SearchHistoryService searchHistoryService;
     private final PostCategoryMapper postCategoryMapper;
     private final PostMapper postMapper;
-    private final UserInfoMapper userInfoMapper;
+    private final UserClient userClient;
     private final JdbcTemplate jdbcTemplate;
     private final StringRedisTemplate stringRedisTemplate;
 
@@ -168,82 +170,10 @@ public class PostExtController {
             @RequestParam(defaultValue = "10") Integer size,
             HttpServletRequest request) {
         if (!StpUtil.isLogin()) {
-            return buildHotPage(page, size);
+            return Result.ok(recommendService.recommendForGuest(page, size));
         }
         Long userId = StpUtil.getLoginIdAsLong();
-
-        Set<Long> interactedIds = new HashSet<>();
-        Set<String> likedIds = stringRedisTemplate.opsForSet().members("user:likedPosts:" + userId);
-        if (likedIds != null) likedIds.forEach(id -> interactedIds.add(Long.valueOf(id)));
-        Set<String> favIds = stringRedisTemplate.opsForSet().members("user:favoritedPosts:" + userId);
-        if (favIds != null) favIds.forEach(id -> interactedIds.add(Long.valueOf(id)));
-
-        if (interactedIds.isEmpty()) {
-            return buildHotPage(page, size);
-        }
-
-        List<Post> interactedPosts = postMapper.selectByIds(new ArrayList<>(interactedIds));
-        Set<String> tags = new HashSet<>();
-        for (Post p : interactedPosts) {
-            if (StrUtil.isNotBlank(p.getTags())) {
-                for (String t : p.getTags().split("[,，;；\\s]+")) {
-                    String trimmed = t.trim();
-                    if (!trimmed.isEmpty()) {
-                        tags.add(trimmed);
-                    }
-                }
-            }
-        }
-
-        if (tags.isEmpty()) {
-            return buildHotPage(page, size);
-        }
-
-        String inPlaceholders = interactedIds.stream().map(id -> "?").collect(Collectors.joining(","));
-        List<String> likeConditions = tags.stream().map(t -> "tags LIKE ?").collect(Collectors.toList());
-        String orClause = String.join(" OR ", likeConditions);
-
-        List<Object> baseParams = new ArrayList<>();
-        baseParams.addAll(interactedIds);
-        baseParams.add(userId);
-        for (String tag : tags) {
-            baseParams.add("%" + tag + "%");
-        }
-
-        String whereClause = "id NOT IN (" + inPlaceholders + ") AND user_id != ? AND (" + orClause + ")";
-
-        Long total = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM t_post WHERE status = 1 AND deleted = 0 AND " + whereClause,
-                Long.class, baseParams.toArray());
-
-        // 取所有标签匹配的帖子（不分页，后面统一分页）
-        List<Post> posts = jdbcTemplate.query(
-                "SELECT " + POST_SELECT_COLUMNS + " FROM t_post WHERE status = 1 AND deleted = 0 AND "
-                        + whereClause + " ORDER BY view_count DESC",
-                POST_ROW_MAPPER, baseParams.toArray());
-
-        List<PostVO> voList = new ArrayList<>(toVOListWithAuthors(posts));
-
-        // 与热门帖子合并，排除已互动和已出现的
-        List<PostVO> hotPosts = postService.getHotPosts();
-        Set<Long> existingIds = voList.stream()
-                .map(PostVO::getId).collect(Collectors.toSet());
-        existingIds.addAll(interactedIds);
-        existingIds.add(userId);
-        for (PostVO hot : hotPosts) {
-            if (!existingIds.contains(hot.getId())) {
-                voList.add(hot);
-                existingIds.add(hot.getId());
-            }
-        }
-
-        // 统一分页
-        int start = (page - 1) * size;
-        int end = Math.min(start + size, voList.size());
-        List<PostVO> pageList = start < voList.size() ? voList.subList(start, end) : Collections.emptyList();
-        total = (long) voList.size();
-
-        return Result.ok(new PageDTO<>((long) page, (long) size, total, pageList));
+        return Result.ok(recommendService.recommend(userId, page, size));
     }
 
     @LoginCheck
@@ -304,25 +234,11 @@ public class PostExtController {
         return Result.ok(new PageDTO<>((long) page, (long) size, total != null ? total : 0L, voList));
     }
 
-    private Result<PageDTO<PostVO>> buildHotPage(Integer page, Integer size) {
-        List<PostVO> hotPosts = postService.getHotPosts();
-        int offset = (page - 1) * size;
-        List<PostVO> pageRecords = hotPosts.stream()
-                .skip(offset).limit(size).collect(Collectors.toList());
-        return Result.ok(new PageDTO<>((long) page, (long) size,
-                (long) hotPosts.size(), pageRecords));
-    }
-
     private List<PostVO> toVOListWithAuthors(List<Post> posts) {
         if (posts.isEmpty()) return Collections.emptyList();
         Set<Long> userIds = posts.stream().map(Post::getUserId).collect(Collectors.toSet());
-        Map<Long, Map<String, Object>> userMap = new HashMap<>();
-        if (!userIds.isEmpty()) {
-            List<Map<String, Object>> users = userInfoMapper.selectByIds(new ArrayList<>(userIds));
-            for (Map<String, Object> u : users) {
-                userMap.put((Long) u.get("id"), u);
-            }
-        }
+        Map<Long, Map<String, Object>> userMap = userIds.isEmpty()
+                ? Collections.emptyMap() : userClient.getUsersByIds(userIds);
         return posts.stream().map(p -> {
             PostVO vo = new PostVO();
             vo.setId(p.getId());

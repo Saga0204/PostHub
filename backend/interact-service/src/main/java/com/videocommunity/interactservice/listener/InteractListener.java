@@ -13,6 +13,8 @@ import org.springframework.amqp.support.AmqpHeaders;
 import org.springframework.messaging.handler.annotation.Header;
 import org.springframework.stereotype.Component;
 
+import org.springframework.transaction.annotation.Transactional;
+
 import java.io.IOException;
 import java.time.LocalDateTime;
 import java.util.Map;
@@ -29,6 +31,7 @@ public class InteractListener {
     private final SnowflakeIdGenerator snowflakeIdGenerator;
     private final NotificationService notificationService;
 
+    @Transactional(rollbackFor = Exception.class)
     @RabbitListener(queues = MqConstants.QUEUE_LIKE, concurrency = "3-5")
     public void handleLike(String msg, Channel channel,
                            @Header(AmqpHeaders.DELIVERY_TAG) long deliveryTag) {
@@ -60,6 +63,7 @@ public class InteractListener {
         }
     }
 
+    @Transactional(rollbackFor = Exception.class)
     @RabbitListener(queues = MqConstants.QUEUE_COIN, concurrency = "3-5")
     public void handleCoin(String msg, Channel channel,
                            @Header(AmqpHeaders.DELIVERY_TAG) long deliveryTag) {
@@ -87,6 +91,7 @@ public class InteractListener {
         }
     }
 
+    @Transactional(rollbackFor = Exception.class)
     @RabbitListener(queues = MqConstants.QUEUE_COMMENT, concurrency = "3-5")
     public void handleComment(String msg, Channel channel,
                             @Header(AmqpHeaders.DELIVERY_TAG) long deliveryTag) {
@@ -120,6 +125,7 @@ public class InteractListener {
         }
     }
 
+    @Transactional(rollbackFor = Exception.class)
     @RabbitListener(queues = MqConstants.QUEUE_FAVORITE, concurrency = "3-5")
     public void handleFavorite(String msg, Channel channel,
                                @Header(AmqpHeaders.DELIVERY_TAG) long deliveryTag) {

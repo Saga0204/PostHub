@@ -8,8 +8,8 @@ import com.videocommunity.contentservice.entity.Post;
 import com.videocommunity.contentservice.entity.Bookmark;
 import com.videocommunity.contentservice.mapper.BookmarkMapper;
 import com.videocommunity.contentservice.mapper.PostMapper;
-import com.videocommunity.contentservice.mapper.UserInfoMapper;
 import com.videocommunity.contentservice.service.BookmarkService;
+import com.videocommunity.contentservice.service.UserClient;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
@@ -27,7 +27,7 @@ public class BookmarkServiceImpl implements BookmarkService {
 
     private final BookmarkMapper bookmarkMapper;
     private final PostMapper postMapper;
-    private final UserInfoMapper userInfoMapper;
+    private final UserClient userClient;
     private final SnowflakeIdGenerator snowflakeIdGenerator;
     private final StringRedisTemplate stringRedisTemplate;
     private final RabbitTemplate rabbitTemplate;
@@ -97,13 +97,8 @@ public class BookmarkServiceImpl implements BookmarkService {
         Map<Long, Post> postMap = posts.stream()
                 .collect(Collectors.toMap(Post::getId, p -> p, (a, b) -> a));
         Set<Long> userIds = posts.stream().map(Post::getUserId).collect(Collectors.toSet());
-        Map<Long, Map<String, Object>> userMap = new HashMap<>();
-        if (!userIds.isEmpty()) {
-            List<Map<String, Object>> users = userInfoMapper.selectByIds(new ArrayList<>(userIds));
-            for (Map<String, Object> u : users) {
-                userMap.put((Long) u.get("id"), u);
-            }
-        }
+        Map<Long, Map<String, Object>> userMap = userIds.isEmpty()
+                ? Collections.emptyMap() : userClient.getUsersByIds(userIds);
 
         List<PostVO> voList = new ArrayList<>();
         for (Long id : postIds) {

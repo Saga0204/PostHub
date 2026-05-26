@@ -79,6 +79,23 @@ public class UserController {
         return Result.ok(userService.getUserById(id));
     }
 
+    @PostMapping("/batch")
+    public Result<List<Map<String, Object>>> getUserBatch(@RequestBody List<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return Result.ok(Collections.emptyList());
+        }
+        List<User> users = userMapper.selectByIds(ids);
+        List<Map<String, Object>> result = users.stream().map(u -> {
+            Map<String, Object> item = new HashMap<>();
+            item.put("id", u.getId());
+            item.put("username", u.getUsername());
+            item.put("nickname", u.getNickname());
+            item.put("avatar", u.getAvatar());
+            return item;
+        }).collect(Collectors.toList());
+        return Result.ok(result);
+    }
+
     @LoginCheck
     @PostMapping("/follow/{followUserId}")
     public Result<?> follow(@PathVariable Long followUserId, HttpServletRequest request) {

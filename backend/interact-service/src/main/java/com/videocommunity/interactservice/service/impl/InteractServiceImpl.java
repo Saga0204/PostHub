@@ -11,6 +11,7 @@ import com.videocommunity.common.utils.RedisIdempotentUtil;
 import com.videocommunity.common.utils.SnowflakeIdGenerator;
 import com.videocommunity.interactservice.entity.*;
 import com.videocommunity.interactservice.mapper.*;
+import com.videocommunity.interactservice.service.InteractRecoveryService;
 import com.videocommunity.interactservice.service.InteractService;
 import com.videocommunity.interactservice.service.NotificationService;
 import lombok.RequiredArgsConstructor;
@@ -37,6 +38,7 @@ public class InteractServiceImpl implements InteractService {
     private final RabbitTemplate rabbitTemplate;
     private final LikeMapper likeMapper;
     private final CoinMapper coinMapper;
+    private final InteractRecoveryService recoveryService;
     private final FavoriteMapper favoriteMapper;
     private final CommentMapper commentMapper;
     private final SnowflakeIdGenerator snowflakeIdGenerator;
@@ -96,104 +98,6 @@ public class InteractServiceImpl implements InteractService {
             "  return 1 " +
             "end";
 
-    /**
-     * Redis重启后 like Set 丢失，从 MySQL 恢复，避免 Lua 脚本把已有点赞判为未点赞
-     */
-    private void restoreLikeSetIfNeeded(Long videoId) {
-        String likeKey = RedisConstants.KEY_USER_LIKE + "video:" + videoId;
-        if (Boolean.TRUE.equals(stringRedisTemplate.hasKey(likeKey))) {
-            return;
-        }
-        String lockKey = "restore:like:" + videoId;
-        RLock lock = redissonClient.getLock(lockKey);
-        try {
-            lock.lock(5, TimeUnit.SECONDS);
-            if (Boolean.TRUE.equals(stringRedisTemplate.hasKey(likeKey))) {
-                return;
-            }
-            List<Like> likes = likeMapper.selectByVideoId(videoId);
-            if (likes != null && !likes.isEmpty()) {
-                for (Like like : likes) {
-                    stringRedisTemplate.opsForSet().add(likeKey, String.valueOf(like.getUserId()));
-                    stringRedisTemplate.opsForSet().add("user:likedPosts:" + like.getUserId(), String.valueOf(videoId));
-                }
-                String countKey = RedisConstants.KEY_VIDEO_LIKE_COUNT + videoId;
-                stringRedisTemplate.opsForValue().setIfAbsent(countKey, String.valueOf(likes.size()));
-                log.info("从MySQL恢复点赞Set: videoId={}, 共{}条", videoId, likes.size());
-            }
-        } finally {
-            if (lock.isHeldByCurrentThread()) {
-                lock.unlock();
-            }
-        }
-    }
-
-    /**
-     * Redis重启后 favorite Set 丢失，从 MySQL 恢复
-     */
-    private void restoreFavoriteSetIfNeeded(Long videoId) {
-        String favKey = RedisConstants.KEY_USER_FAVORITE + "video:" + videoId;
-        if (Boolean.TRUE.equals(stringRedisTemplate.hasKey(favKey))) {
-            return;
-        }
-        String lockKey = "restore:favorite:" + videoId;
-        RLock lock = redissonClient.getLock(lockKey);
-        try {
-            lock.lock(5, TimeUnit.SECONDS);
-            if (Boolean.TRUE.equals(stringRedisTemplate.hasKey(favKey))) {
-                return;
-            }
-            List<Favorite> favs = favoriteMapper.selectByVideoId(videoId);
-            if (favs != null && !favs.isEmpty()) {
-                for (Favorite f : favs) {
-                    stringRedisTemplate.opsForSet().add(favKey, String.valueOf(f.getUserId()));
-                    stringRedisTemplate.opsForSet().add("user:favoritedPosts:" + f.getUserId(), String.valueOf(videoId));
-                }
-                String countKey = RedisConstants.KEY_VIDEO_FAVORITE_COUNT + videoId;
-                stringRedisTemplate.opsForValue().setIfAbsent(countKey, String.valueOf(favs.size()));
-                log.info("从MySQL恢复收藏Set: videoId={}, 共{}条", videoId, favs.size());
-            }
-        } finally {
-            if (lock.isHeldByCurrentThread()) {
-                lock.unlock();
-            }
-        }
-    }
-
-    /**
-     * Redis重启后 coin Hash 丢失，从 MySQL 恢复该用户投币记录，避免突破每人2币限制
-     */
-    private void restoreCoinHashIfNeeded(Long userId, Long videoId) {
-        String coinKey = RedisConstants.KEY_USER_COIN + "video:" + videoId;
-        if (Boolean.TRUE.equals(stringRedisTemplate.hasKey(coinKey))) {
-            return;
-        }
-        String lockKey = "restore:coin:" + videoId;
-        RLock lock = redissonClient.getLock(lockKey);
-        try {
-            lock.lock(5, TimeUnit.SECONDS);
-            if (Boolean.TRUE.equals(stringRedisTemplate.hasKey(coinKey))) {
-                return;
-            }
-            List<Coin> coins = coinMapper.selectByVideoId(videoId);
-            if (coins != null && !coins.isEmpty()) {
-                int totalAmount = 0;
-                for (Coin c : coins) {
-                    stringRedisTemplate.opsForHash().put(coinKey,
-                            String.valueOf(c.getUserId()), String.valueOf(c.getAmount()));
-                    totalAmount += c.getAmount();
-                }
-                String countKey = RedisConstants.KEY_VIDEO_COIN_COUNT + videoId;
-                stringRedisTemplate.opsForValue().setIfAbsent(countKey, String.valueOf(totalAmount));
-                log.info("从MySQL恢复投币Hash: videoId={}, 共{}条记录", videoId, coins.size());
-            }
-        } finally {
-            if (lock.isHeldByCurrentThread()) {
-                lock.unlock();
-            }
-        }
-    }
-
     @Override
     public Map<String, Object> toggleLike(Long userId, Long videoId) {
         String idempotentKey = "like:" + userId + ":" + videoId;
@@ -201,7 +105,7 @@ public class InteractServiceImpl implements InteractService {
             throw new BusinessException("请勿重复操作");
         }
         try {
-            restoreLikeSetIfNeeded(videoId);
+            recoveryService.restoreLikeIfNeeded(videoId);
             String likeKey = RedisConstants.KEY_USER_LIKE + "video:" + videoId;
             String countKey = RedisConstants.KEY_VIDEO_LIKE_COUNT + videoId;
             String inverseKey = "user:likedPosts:" + userId;
@@ -237,7 +141,7 @@ public class InteractServiceImpl implements InteractService {
             throw new BusinessException("请勿重复操作");
         }
         try {
-            restoreCoinHashIfNeeded(userId, videoId);
+            recoveryService.restoreCoinIfNeeded(videoId);
             String coinKey = RedisConstants.KEY_USER_COIN + "video:" + videoId;
             String countKey = RedisConstants.KEY_VIDEO_COIN_COUNT + videoId;
             DefaultRedisScript<Long> script = new DefaultRedisScript<>(COIN_LUA, Long.class);
@@ -267,7 +171,7 @@ public class InteractServiceImpl implements InteractService {
             throw new BusinessException("请勿重复操作");
         }
         try {
-            restoreFavoriteSetIfNeeded(videoId);
+            recoveryService.restoreFavoriteIfNeeded(videoId);
             String favKey = RedisConstants.KEY_USER_FAVORITE + "video:" + videoId;
             String countKey = RedisConstants.KEY_VIDEO_FAVORITE_COUNT + videoId;
             String inverseKey = "user:favoritedPosts:" + userId;

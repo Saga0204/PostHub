@@ -12,6 +12,8 @@ import com.videocommunity.userservice.mapper.UserMapper;
 import com.videocommunity.userservice.service.UserService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.redisson.api.RLock;
+import org.redisson.api.RedissonClient;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -21,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.*;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -35,6 +38,7 @@ public class UserServiceImpl implements UserService {
     private final RabbitTemplate rabbitTemplate;
     private final JdbcTemplate jdbcTemplate;
     private final StringRedisTemplate stringRedisTemplate;
+    private final RedissonClient redissonClient;
 
     private static final String KEY_FOLLOWING = "user:following:";
     private static final String KEY_FOLLOWERS = "user:followers:";
@@ -103,6 +107,7 @@ public class UserServiceImpl implements UserService {
         if (userId.equals(followUserId)) {
             throw new BusinessException("不能关注自己");
         }
+        restoreFollowingSetIfNeeded(userId);
         if (Boolean.TRUE.equals(stringRedisTemplate.opsForSet()
                 .isMember(KEY_FOLLOWING + userId, String.valueOf(followUserId)))) {
             throw new BusinessException("已关注该用户");
@@ -118,6 +123,7 @@ public class UserServiceImpl implements UserService {
 
     @Override
     public void unfollow(Long userId, Long followUserId) {
+        restoreFollowingSetIfNeeded(userId);
         // 先更新 Redis
         stringRedisTemplate.opsForSet().remove(KEY_FOLLOWING + userId, String.valueOf(followUserId));
         stringRedisTemplate.opsForSet().remove(KEY_FOLLOWERS + followUserId, String.valueOf(userId));
@@ -265,6 +271,36 @@ public class UserServiceImpl implements UserService {
         }
 
         return result;
+    }
+
+    /**
+     * Redis中关注数据丢失时，从MySQL恢复
+     */
+    private void restoreFollowingSetIfNeeded(Long userId) {
+        String key = KEY_FOLLOWING + userId;
+        if (Boolean.TRUE.equals(stringRedisTemplate.hasKey(key))) {
+            return;
+        }
+        String lockKey = "restore:following:" + userId;
+        RLock lock = redissonClient.getLock(lockKey);
+        try {
+            lock.lock(5, TimeUnit.SECONDS);
+            if (Boolean.TRUE.equals(stringRedisTemplate.hasKey(key))) {
+                return;
+            }
+            List<Follow> follows = followMapper.selectByUserId(userId);
+            if (follows != null && !follows.isEmpty()) {
+                for (Follow f : follows) {
+                    stringRedisTemplate.opsForSet().add(key, String.valueOf(f.getFollowUserId()));
+                    stringRedisTemplate.opsForSet().add(KEY_FOLLOWERS + f.getFollowUserId(), String.valueOf(userId));
+                }
+                log.info("从MySQL恢复关注数据: userId={}, 共{}条", userId, follows.size());
+            }
+        } finally {
+            if (lock.isHeldByCurrentThread()) {
+                lock.unlock();
+            }
+        }
     }
 
     private List<Map<String, Object>> getRandomSuggestedUsers(Long userId, int limit) {
